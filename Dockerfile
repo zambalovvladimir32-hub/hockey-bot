@@ -1,20 +1,19 @@
-# Берем легкую базу
 FROM python:3.11-slim
 
 WORKDIR /app
 
-# Сначала копируем только список зависимостей
-COPY requirements.txt .
+# Обновляем систему и ставим критически важную libatomic1
+RUN apt-get update && apt-get install -y wget gnupg libatomic1
 
-# Устанавливаем и curl_cffi, и playwright из списка
+# Ставим библиотеки Python
+COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Скачиваем сам браузер Chromium для Playwright
-RUN playwright install chromium
-RUN playwright install-deps
+# Скачиваем браузер Chromium и все нужные ему зависимости
+RUN playwright install chromium --with-deps
 
-# Копируем остальной код бота
+# Копируем нашего бота
 COPY . .
 
-# Запускаем!
-CMD ["python", "bot.py"]
+# Запускаем бота
+CMD ["python", "-u", "bot.py"]
