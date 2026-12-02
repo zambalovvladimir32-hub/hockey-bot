@@ -9,6 +9,15 @@ import csv
 import datetime
 from playwright.sync_api import sync_playwright
 
+# === FIREBASE ИМПОРТЫ ===
+try:
+    import firebase_admin
+    from firebase_admin import credentials, firestore
+except ImportError:
+    firebase_admin = None
+    firestore = None
+    print("⚠️ Библиотека firebase-admin не установлена!")
+
 # ==========================================
 # ⚙️ 1. НАСТРОЙКИ, ТОКЕНЫ И ТРИГГЕРЫ ⚙️
 # ==========================================
@@ -16,6 +25,7 @@ TOKEN = os.environ.get('BOT_TOKEN') or os.environ.get('TELEGRAM_TOKEN')
 CHANNEL_ID = os.environ.get('CHANNEL_ID')
 WHITELIST_FILE = "whitelist.json"
 STATS_FILE = "hockey_stats.csv"
+FIREBASE_KEY_PATH = "firebase_key.json" 
 
 if not TOKEN or not TOKEN.strip():
     print("❌ ОШИБКА: BOT_TOKEN / TELEGRAM_TOKEN пустой!")
@@ -23,6 +33,19 @@ if not TOKEN or not TOKEN.strip():
 
 TOKEN = TOKEN.strip()
 bot = telebot.TeleBot(TOKEN)
+
+# --- ИНИЦИАЛИЗАЦИЯ БАЗЫ ДАННЫХ FIREBASE ---
+db = None
+if firebase_admin and os.path.exists(FIREBASE_KEY_PATH):
+    try:
+        cred = credentials.Certificate(FIREBASE_KEY_PATH)
+        firebase_admin.initialize_app(cred)
+        db = firestore.client()
+        print("✅ БАЗА ДАННЫХ FIREBASE УСПЕШНО ПОДКЛЮЧЕНА!")
+    except Exception as e:
+        print(f"❌ Ошибка подключения к Firebase: {e}")
+else:
+    print("⚠️ Файл firebase_key.json не найден. Сигналы в облако отправляться не будут (только Telegram).")
 
 STRATEGY_MAX_GOALS = 1          
 STRATEGY_MIN_SHOTS = 13         
@@ -88,17 +111,37 @@ def check_league_match(league_str_lower):
 
 def send_signal(message_text):
     if not CHANNEL_ID:
-        print(message_text)
         return
     try:
         bot.send_message(CHANNEL_ID, message_text, parse_mode="HTML", disable_web_page_preview=True)
-        print("   📨 Сообщение в канал успешно отправлено!")
     except Exception as e:
         print(f"   ❌ Ошибка отправки в TG: {e}")
 
 # ==================================================
-# 📊 1.5 МОДУЛЬ СБОРА СТАТИСТИКИ (CSV / EXCEL)
+# ☁️ 1.2 ОТПРАВКА СИГНАЛОВ В FIREBASE ДЛЯ ПРИЛОЖЕНИЯ
 # ==================================================
+def push_to_firebase(m_id, status, data):
+    if not db: return
+    try:
+        doc_ref = db.collection('hockey_signals').document(str(m_id))
+        payload = {
+            'match_id': m_id,
+            'league': data.get('league', 'Unknown'),
+            'home': data.get('home', 'Team 1'),
+            'away': data.get('away', 'Team 2'),
+            'score': data.get('score', '0:0'),
+            'probability': data.get('prob', 'Лайв-стата'),
+            'shots': data.get('shots', '0'),
+            'pim': data.get('pim', '0'),
+            'status': status, 
+            'goal_time': data.get('goal_time', '-'),
+            'timestamp': firestore.SERVER_TIMESTAMP
+        }
+        doc_ref.set(payload, merge=True)
+        print(f"   ☁️ Сигнал [{status}] успешно улетел в облако Firebase!")
+    except Exception as e:
+        print(f"   ❌ Ошибка отправки в Firebase: {e}")
+
 def save_stat_to_csv(data):
     file_exists = os.path.isfile(STATS_FILE)
     try:
@@ -119,9 +162,7 @@ def save_stat_to_csv(data):
                 data.get('result', ''),
                 data.get('goal_time', '-')
             ])
-        print("   📈 Статистика матча успешно записана в базу (CSV)!")
-    except Exception as e:
-        print(f"   ❌ Ошибка сохранения статистики: {e}")
+    except Exception: pass
 
 # ==================================================
 # 🧠 2. АНАЛИТИЧЕСКОЕ ЯДРО (ВЕРОЯТНОСТЬ ГОЛА)
@@ -231,13 +272,13 @@ def analyze_and_send(m_data, context, main_page, api_domain, api_headers):
 
     bet_instruction = (
         f"💸 <b>ИНСТРУКЦИЯ ПО СТАВКЕ (Дробим флэт):</b>\n"
-        f"1️⃣ <b>Шаг 1:</b> Ставим 2% от банка на «Гол до 30-й минуты» (кэф ~1.8-2.0 к 22-й мин).\n"
-        f"2️⃣ <b>Шаг 2:</b> Если до 30-й минуты по нулям, ставим 4% на «ТБ 0.5 во 2-м периоде» на оставшееся время (кэф 1.8-2.5+).\n\n"
+        f"1️⃣ <b>Шаг 1:</b> Ставим 2% от банка на «Гол до 30-й минуты».\n"
+        f"2️⃣ <b>Шаг 2:</b> Если до 30-й минуты по нулям, ставим 4% на «ТБ 0.5 во 2-м периоде» на оставшееся время.\n\n"
     )
 
     if avg_prob is not None:
         if avg_prob < STRATEGY_MIN_PROBABILITY:
-            print(f"   🥶 Отмена! Вероятность гола: {avg_prob:.1f}% (Нужно {STRATEGY_MIN_PROBABILITY}%)")
+            print(f"   🥶 Отмена! Вероятность гола: {avg_prob:.1f}%")
             return
         prob_str_for_db = f"{avg_prob:.1f}"
         msg = (
@@ -245,13 +286,10 @@ def analyze_and_send(m_data, context, main_page, api_domain, api_headers):
             f"🏆 <b>Лига:</b> {safe_league}\n"
             f"🏒 <b>Матч:</b> {safe_home} - {safe_away}\n"
             f"📊 <b>Счет 1-го периода:</b> {goals_home}:{goals_away}\n\n"
-            f"📈 <b>ВЕРОЯТНОСТЬ ГОЛА (Форма): {avg_prob:.1f}%</b>\n"
-            f"🏠 Хозяева: {h_str} матчей с голом во 2-м ({h_prob:.1f}%)\n"
-            f"✈️ Гости: {a_str} матчей с голом во 2-м ({a_prob:.1f}%)\n\n"
-            f"🎯 <b>Броски:</b> {sh_h}-{sh_a} (Всего: {sh_total}) | ⚖️ <b>Штраф:</b> {pm_h}-{pm_a} ({pm_total}м)\n\n"
+            f"📈 <b>ВЕРОЯТНОСТЬ ГОЛА: {avg_prob:.1f}%</b>\n"
+            f"🎯 <b>Броски:</b> {sh_h}-{sh_a} (Всего: {sh_total}) | ⚖️ <b>Штраф:</b> {pm_total}м\n\n"
             f"{bet_instruction}"
-            f"👁 <i>Матч взят под VAR-контроль 2-го периода!</i>\n"
-            f"🔗 <a href='https://www.flashscore.com/match/{m_id}/#/match-summary/match-statistics/1'>Статистика матча</a>"
+            f"👁 <i>Матч взят под VAR-контроль 2-го периода!</i>"
         )
     else:
         if not FALLBACK_WITHOUT_HISTORY: return
@@ -259,13 +297,11 @@ def analyze_and_send(m_data, context, main_page, api_domain, api_headers):
             f"🔥 <b>ИДЕАЛЬНАЯ ПУШКА НА 2-Й ПЕРИОД!</b> 🔥\n\n"
             f"🏆 <b>Лига:</b> {safe_league}\n"
             f"🏒 <b>Матч:</b> {safe_home} - {safe_away}\n"
-            f"⏱ <b>Статус:</b> Перерыв после 1-го периода\n"
-            f"📊 <b>Счет:</b> {goals_home}:{goals_away} (Тотал ≤ {STRATEGY_MAX_GOALS} ✅)\n\n"
-            f"🎯 <b>Броски в створ:</b> {sh_h} - {sh_a} (Всего {sh_total}, Норма {STRATEGY_MIN_SHOTS}+ ✅)\n"
-            f"⚖️ <b>Штрафное время:</b> {pm_h} - {pm_a} мин. (Всего {pm_total}м, Норма {STRATEGY_MIN_PIM}+ ✅)\n\n"
+            f"📊 <b>Счет:</b> {goals_home}:{goals_away}\n\n"
+            f"🎯 <b>Броски в створ:</b> {sh_h} - {sh_a} (Всего {sh_total})\n"
+            f"⚖️ <b>Штрафное время:</b> {pm_h} - {pm_a} мин. (Всего {pm_total}м)\n\n"
             f"{bet_instruction}"
-            f"👁 <i>Беру матч под наблюдение (с защитой от отмены гола). Ждем шайбу!</i>\n"
-            f"🔗 <a href='https://www.flashscore.com/match/{m_id}/#/match-summary/match-statistics/1'>Открыть статистику</a>"
+            f"👁 <i>Матч взят под наблюдение. Ждем шайбу!</i>"
         )
 
     if msg:
@@ -283,9 +319,10 @@ def analyze_and_send(m_data, context, main_page, api_domain, api_headers):
             'goal_stage_text': None,
             'confirm_cycles': 0,
             'added_ts': time.time(),
-            'seen_2nd_period': False # ПАМЯТЬ ДЛЯ ИДЕНТИФИКАЦИИ КОНЦА ПЕРИОДА
+            'seen_2nd_period': False
         }
         print(f"   🎯 ВЗЯТ НА СЛЕЖКУ: {m_data['home']} - {m_data['away']}")
+        push_to_firebase(m_id, "ACTIVE", tracked_matches[m_id])
 
 # ==================================================
 # 🛡 4. МОДУЛЬ КОНТРОЛЯ 2-ГО ПЕРИОДА (ЗАЩИТА ОТ VAR + ТАЙМИНГ)
@@ -309,17 +346,14 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
         if m:
             goals_home, goals_away, stageText = int(m['scoreHome']), int(m['scoreAway']), m['time']
         elif api_h is not None and api_a is not None:
-            # Матч пропал из LIVE-вкладки (скорее всего завершен)
             goals_home, goals_away, stageText = api_h, api_a, "завершен"
         else:
-            # Жесткий сброс зависших матчей (если нет ни в лайве, ни в API больше 2 часов)
             if time.time() - tracked.get('added_ts', time.time()) > 7200:
                 del tracked_matches[m_id]
             continue
 
         total_goals = goals_home + goals_away
 
-        # === ФИКС: Точное определение конца 2-го периода ===
         if any(x in stageText for x in ['2nd', '2-й', '2.']):
             tracked['seen_2nd_period'] = True
             
@@ -329,7 +363,6 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
 
         # --- СЛУЧАЙ 1: НА ТАБЛО ЕСТЬ НОВЫЙ ГОЛ ---
         if total_goals > tracked['initial_goals']:
-            # Гол появился только в 3-м периоде (значит во 2-м был сухарь)
             if (is_3rd_or_later or is_2nd_break) and tracked['goal_detected_time'] is None and (p2_goals is not None and p2_goals == 0):
                 msg = (f"❌ <b>ПРОМАХ (МИНУС)</b> ❌\n\n🏆 <b>Лига:</b> {escape_html(tracked['league'])}\n"
                        f"🏒 <b>Матч:</b> {escape_html(tracked['home'])} - {escape_html(tracked['away'])}\n"
@@ -339,7 +372,7 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
                 tracked['result'] = "❌ МИНУС"
                 tracked['goal_time'] = "В 3-м периоде"
                 save_stat_to_csv(tracked)
-                
+                push_to_firebase(m_id, "LOSS", tracked) 
                 del tracked_matches[m_id]
                 continue
 
@@ -369,7 +402,7 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
                     tracked['result'] = "✅ ПЛЮС"
                     tracked['goal_time'] = goal_time_display
                     save_stat_to_csv(tracked)
-                    
+                    push_to_firebase(m_id, "WIN", tracked) 
                     del tracked_matches[m_id]
                     continue
 
@@ -381,7 +414,6 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
                 tracked['confirm_cycles'] = 0
                 tracked['goal_stage_text'] = None
 
-            # МОМЕНТАЛЬНАЯ РЕАКЦИЯ НА СУХАРЬ (БЕЗ ОЖИДАНИЯ 3-ГО ПЕРИОДА)
             if is_2nd_break or is_3rd_or_later:
                 msg = (f"❌ <b>ПРОМАХ (МИНУС)</b> ❌\n\n🏆 <b>Лига:</b> {escape_html(tracked['league'])}\n"
                        f"🏒 <b>Матч:</b> {escape_html(tracked['home'])} - {escape_html(tracked['away'])}\n"
@@ -391,7 +423,7 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
                 tracked['result'] = "❌ МИНУС"
                 tracked['goal_time'] = "Сухарь"
                 save_stat_to_csv(tracked)
-                
+                push_to_firebase(m_id, "LOSS", tracked) 
                 del tracked_matches[m_id]
                 continue
 
@@ -399,7 +431,7 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
 # 🔄 5. ГЛАВНЫЙ АВТОМАТИЧЕСКИЙ СКАНЕР
 # ==================================================
 def auto_scanner():
-    print("--- 🎯 БОЕВОЙ СНАЙПЕР (ИСПРАВЛЕНА ДЕТЕКЦИЯ КОНЦА ПЕРИОДА) ---", flush=True)
+    print("--- 🎯 БОЕВОЙ СНАЙПЕР: ИНТЕГРАЦИЯ С FIREBASE ---", flush=True)
     
     api_headers, api_domain = None, None
     
