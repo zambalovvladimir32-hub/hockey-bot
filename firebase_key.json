@@ -1,0 +1,13 @@
+{
+  "type": "service_account",
+  "project_id": "hockeysniper-88e2d",
+  "private_key_id": "3c312965c3da33cb04d03885dc3f728d7af2e471",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDCEZ88FJtj9UuY\nFC7qcOwcUzXTmZ2O26eXh4Lll3wfXaID+FyeUm+6YVA/lsjJfV04VFlTfpkeFHIm\nQEV95sLinR8vY7ZYxm0ZpOm3JcwFeQzfr+KFUFUiyr9/JN8ohjEqKsASjMoPPUmr\niBQQnir9Jr2l9hr+IYWh3P1MOG2Y7C5RVTt6bh0uXdrI5+jwlbsq+dir2WjYRL9c\n36lpWVJKjlsZF0bc7t+70H5wMpVblhkHsYAgQzYMV8Ux3FRu1J3wUohB6fMleq1n\natVS8gt7/yI6end+edKLwmFP+4o4+u74+KiPV0IT9f0yRIPrC0th2812utKHIhSd\niDMuHcpLAgMBAAECggEAIDapnmDzTDvW4PcUtJCq+KatTCL3HtQCNSpmxXKIRXKW\n5p7OzO71IdRubCe8y4lWNHf33d6pTu9o5UWM43GvDsuy9fxQs9q4GGYh72dEPvJR\nez3oVWW4xA4wjEvUCReBSLUQ7eNV1QLA3Eq5veprS1snZsl7wIxS8MPMfd7t/lCH\n/FA8hT7GK82xEIT1OQ5LT+/ChP3pQzJZ4OAxjRfmJGMZsulrCueS/uQXzyR4zT9a\n1kDE/Mlm1yq2Oo463aU3EfXDlnRIQygpEs59trRtMb3dfst7qUUva8YZIIBg+JLG\nxKh2oyKP0hwevp0zCi82nqhZxYWhKHNMs1zABqNMeQKBgQDiLlNkZle1TtTOc7CJ\nl2Hl0Nu8WIKyhNpQPGPnIZLGqoZlNJF/d4vTvb3/Ssv66ZTXxSx93InTjbkJX4+B\nM78AOTM58Ukeof3NkT0Rp2vsc5sqKVZFD4ufEPzwYovT18efDr+6L6ENkiUJ1G/4\nFCjR2EAD5YAzxPsgnNd2RJZzwwKBgQDbp4CpWt3n45YQmV3IqCFvGOImhWHuadPz\n55FpIcWBInSDv0qJWDe2vAaYoF00DLFxIm4nKZT9DjQNA75BHpWg72eP0yGzncyS\n9MsRYcr05MK6vLHpZM2joBr5D8I08H8pYbo/dxAu6f8mD+c3PgK1FAQ9HZqF8/7N\niOYHv6sO2QKBgQCrdJKiuTIjru6C0hAxPSBpJjpsPGxXB3629BCHVVv+XaYjcgYZ\nqnXEvUEaFYkrW4YJSt6/Sj7wr65k/Ju8RY20jafXdKEJJ6NOAZtZlqCpTbmB7HQJ\nRg+BNU+Iqit1G02ntXaBnTlpIDATk4aNeDq5WESur3rPw7LatgpfDP9AIQKBgQCy\nwgu0R63mJNIgqh+nyCSFfHO3s78yPs/uZBtzurc4U6kM+yWWxsN4pGad2YxgaqAR\nmVqZ5n5Iv0FfAhfYeSJ+ebcHVmTL/3TYd/23JKX+TRmozR3g+ldcfVTWMpvzZ3Gl\nZNIlCimSdH5gJHsf+whLA4I7lpcFwr8v1+SUk8iLaQKBgA8FByDN+0oiKXDb0lSu\nGbyVAWBcJAn8Aj1raXthKIFhaFAvKaN77Fazc+BpLWa4jynf5kyH+6m68/Gc6P86\nNyYWlTN8rQbn5ghtn3J8ddnuqOwLwtXIu26hji3l1c7lHh9ayWyw9JXKW+PlQTrm\n3YsDastn1X58bAz+AktohnPH\n-----END PRIVATE KEY-----\n",
+  "client_email": "firebase-adminsdk-fbsvc@hockeysniper-88e2d.iam.gserviceaccount.com",
+  "client_id": "117313984030539450681",
+  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+  "token_uri": "https://oauth2.googleapis.com/token",
+  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/firebase-adminsdk-fbsvc%40hockeysniper-88e2d.iam.gserviceaccount.com",
+  "universe_domain": "googleapis.com"
+}
