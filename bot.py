@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 TOKEN = os.environ.get('BOT_TOKEN') or os.environ.get('TELEGRAM_TOKEN')
 CHANNEL_ID = os.environ.get('CHANNEL_ID')
 WHITELIST_FILE = "whitelist.json"
-STATS_FILE = "hockey_stats.csv"  # Файл, куда бот сам собирает статистику
+STATS_FILE = "hockey_stats.csv"
 
 if not TOKEN or not TOKEN.strip():
     print("❌ ОШИБКА: BOT_TOKEN / TELEGRAM_TOKEN пустой!")
@@ -31,8 +31,8 @@ STRATEGY_MIN_PIM = 4
 STRATEGY_MIN_PROBABILITY = 70   
 
 # ⚙️ НАСТРОЙКИ VAR-КОНТРОЛЯ
-VAR_CONFIRM_SECONDS = 120       # Карантин гола (2 минуты), чтобы исключить отмену VAR
-VAR_MIN_CYCLES = 3              # Циклы проверки
+VAR_CONFIRM_SECONDS = 120       
+VAR_MIN_CYCLES = 3              
 SCAN_INTERVAL = 30              
 FALLBACK_WITHOUT_HISTORY = True 
 
@@ -102,11 +102,10 @@ def send_signal(message_text):
 # 📊 1.5 МОДУЛЬ СБОРА СТАТИСТИКИ (CSV / EXCEL)
 # ==================================================
 def save_stat_to_csv(data):
-    """Автоматически дописывает результат матча в файл статистики для последующего анализа в Excel"""
     file_exists = os.path.isfile(STATS_FILE)
     try:
         with open(STATS_FILE, 'a', newline='', encoding='utf-8-sig') as f:
-            writer = csv.writer(f, delimiter=';') # Разделитель ; нужен для нормального открытия в русском Excel
+            writer = csv.writer(f, delimiter=';') 
             if not file_exists:
                 writer.writerow(['Дата', 'Лига', 'Хозяева', 'Гости', 'Вероятность (%)', 'Счет (Сигнал)', 'Броски', 'Штраф', 'Итог 2-го периода', 'Тайминг гола'])
             
@@ -233,6 +232,13 @@ def analyze_and_send(m_data, context, main_page, api_domain, api_headers):
     msg = None
     prob_str_for_db = "Лайв-стата"
 
+    # Блок с инструкцией по стратегии догона (дробим флэт)
+    bet_instruction = (
+        f"💸 <b>ИНСТРУКЦИЯ ПО СТАВКЕ (Дробим флэт):</b>\n"
+        f"1️⃣ <b>Шаг 1:</b> Ставим 2% от банка на «Гол до 30-й минуты» (кэф ~1.8-2.0 к 22-й мин).\n"
+        f"2️⃣ <b>Шаг 2:</b> Если до 30-й минуты по нулям, ставим 4% на «ТБ 0.5 во 2-м периоде» на оставшееся время (кэф 1.8-2.5+).\n\n"
+    )
+
     if avg_prob is not None:
         if avg_prob < STRATEGY_MIN_PROBABILITY:
             print(f"   🥶 Отмена! Вероятность гола: {avg_prob:.1f}% (Нужно {STRATEGY_MIN_PROBABILITY}%)")
@@ -247,6 +253,7 @@ def analyze_and_send(m_data, context, main_page, api_domain, api_headers):
             f"🏠 Хозяева: {h_str} матчей с голом во 2-м ({h_prob:.1f}%)\n"
             f"✈️ Гости: {a_str} матчей с голом во 2-м ({a_prob:.1f}%)\n\n"
             f"🎯 <b>Броски:</b> {sh_h}-{sh_a} (Всего: {sh_total}) | ⚖️ <b>Штраф:</b> {pm_h}-{pm_a} ({pm_total}м)\n\n"
+            f"{bet_instruction}"
             f"👁 <i>Матч взят под VAR-контроль 2-го периода!</i>\n"
             f"🔗 <a href='https://www.flashscore.com/match/{m_id}/#/match-summary/match-statistics/1'>Статистика матча</a>"
         )
@@ -260,13 +267,13 @@ def analyze_and_send(m_data, context, main_page, api_domain, api_headers):
             f"📊 <b>Счет:</b> {goals_home}:{goals_away} (Тотал ≤ {STRATEGY_MAX_GOALS} ✅)\n\n"
             f"🎯 <b>Броски в створ:</b> {sh_h} - {sh_a} (Всего {sh_total}, Норма {STRATEGY_MIN_SHOTS}+ ✅)\n"
             f"⚖️ <b>Штрафное время:</b> {pm_h} - {pm_a} мин. (Всего {pm_total}м, Норма {STRATEGY_MIN_PIM}+ ✅)\n\n"
+            f"{bet_instruction}"
             f"👁 <i>Беру матч под наблюдение (с защитой от отмены гола). Ждем шайбу!</i>\n"
             f"🔗 <a href='https://www.flashscore.com/match/{m_id}/#/match-summary/match-statistics/1'>Открыть статистику</a>"
         )
 
     if msg:
         send_signal(msg)
-        # 📌 Сохраняем все данные в базу слежки, чтобы потом записать их в Excel
         tracked_matches[m_id] = {
             'home': m_data['home'],
             'away': m_data['away'],
@@ -314,7 +321,6 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
 
         # --- СЛУЧАЙ 1: НА ТАБЛО ЕСТЬ НОВЫЙ ГОЛ ---
         if total_goals > tracked['initial_goals']:
-            # Если 3-й период, а во 2-м голов не было (сухарь)
             if is_3rd_or_later and tracked['goal_detected_time'] is None and (p2_goals is not None and p2_goals == 0):
                 msg = (f"❌ <b>ПРОМАХ (МИНУС)</b> ❌\n\n🏆 <b>Лига:</b> {escape_html(tracked['league'])}\n"
                        f"🏒 <b>Матч:</b> {escape_html(tracked['home'])} - {escape_html(tracked['away'])}\n"
@@ -328,11 +334,10 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
                 del tracked_matches[m_id]
                 continue
 
-            # Фиксация нового гола (запуск таймера VAR и захват тайминга)
             if tracked['goal_detected_time'] is None:
                 tracked['goal_detected_time'] = time.time()
                 tracked['confirm_cycles'] = 1
-                tracked['goal_stage_text'] = stageText # Сохраняем время таймера
+                tracked['goal_stage_text'] = stageText 
                 print(f"   ⏳ [VAR-КОНТРОЛЬ] Гол ({goals_home}:{goals_away})! Ждем {VAR_CONFIRM_SECONDS} сек...")
                 continue
             else:
@@ -340,7 +345,6 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
                 elapsed = int(time.time() - tracked['goal_detected_time'])
                 print(f"   ⏳ [VAR-КОНТРОЛЬ] Гол держится | Прошло: {elapsed}с | Цикл: {tracked['confirm_cycles']}/{VAR_MIN_CYCLES}")
 
-                # ГОЛ ПОДТВЕРЖДЕН (прошло 2 мин или наступил перерыв)
                 if (elapsed >= VAR_CONFIRM_SECONDS and tracked['confirm_cycles'] >= VAR_MIN_CYCLES) or is_2nd_break or is_3rd_or_later:
                     goal_time_display = tracked['goal_stage_text'] if tracked['goal_stage_text'] else "Во 2-м периоде"
                     msg = (
@@ -385,7 +389,7 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
 # 🔄 5. ГЛАВНЫЙ АВТОМАТИЧЕСКИЙ СКАНЕР
 # ==================================================
 def auto_scanner():
-    print("--- 🎯 БОЕВОЙ СНАЙПЕР: ВЕРОЯТНОСТИ + ЗАЩИТА VAR + СТАТИСТИКА ---", flush=True)
+    print("--- 🎯 БОЕВОЙ СНАЙПЕР: ВЕРОЯТНОСТИ + ЗАЩИТА VAR + СТАТИСТИКА + ИНСТРУКЦИИ ---", flush=True)
     
     api_headers, api_domain = None, None
     
@@ -493,6 +497,7 @@ def auto_scanner():
             time.sleep(SCAN_INTERVAL)
 
 if __name__ == '__main__':
-    threading.Thread(target=bot.infinity_polling, kwargs={'timeout': 90, 'request_timeout': 90}, daemon=True).start()
+    # Вернул стандартный безопасный запуск без request_timeout
+    threading.Thread(target=bot.infinity_polling, daemon=True).start()
     try: auto_scanner()
     except KeyboardInterrupt: print("🛑 Скрипт остановлен.")
