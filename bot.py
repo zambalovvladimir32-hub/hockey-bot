@@ -24,13 +24,11 @@ if not TOKEN or not TOKEN.strip():
 TOKEN = TOKEN.strip()
 bot = telebot.TeleBot(TOKEN)
 
-# 🚨 ТРИГГЕРЫ ЛАЙВА И АНАЛИТИКИ 🚨
 STRATEGY_MAX_GOALS = 1          
 STRATEGY_MIN_SHOTS = 13         
 STRATEGY_MIN_PIM = 4            
 STRATEGY_MIN_PROBABILITY = 70   
 
-# ⚙️ НАСТРОЙКИ VAR-КОНТРОЛЯ
 VAR_CONFIRM_SECONDS = 120       
 VAR_MIN_CYCLES = 3              
 SCAN_INTERVAL = 30              
@@ -124,7 +122,6 @@ def save_stat_to_csv(data):
         print("   📈 Статистика матча успешно записана в базу (CSV)!")
     except Exception as e:
         print(f"   ❌ Ошибка сохранения статистики: {e}")
-
 
 # ==================================================
 # 🧠 2. АНАЛИТИЧЕСКОЕ ЯДРО (ВЕРОЯТНОСТЬ ГОЛА)
@@ -232,7 +229,6 @@ def analyze_and_send(m_data, context, main_page, api_domain, api_headers):
     msg = None
     prob_str_for_db = "Лайв-стата"
 
-    # Блок с инструкцией по стратегии догона (дробим флэт)
     bet_instruction = (
         f"💸 <b>ИНСТРУКЦИЯ ПО СТАВКЕ (Дробим флэт):</b>\n"
         f"1️⃣ <b>Шаг 1:</b> Ставим 2% от банка на «Гол до 30-й минуты» (кэф ~1.8-2.0 к 22-й мин).\n"
@@ -286,6 +282,8 @@ def analyze_and_send(m_data, context, main_page, api_domain, api_headers):
             'goal_detected_time': None,
             'goal_stage_text': None,
             'confirm_cycles': 0,
+            'added_ts': time.time(),
+            'seen_2nd_period': False # ПАМЯТЬ ДЛЯ ИДЕНТИФИКАЦИИ КОНЦА ПЕРИОДА
         }
         print(f"   🎯 ВЗЯТ НА СЛЕЖКУ: {m_data['home']} - {m_data['away']}")
 
@@ -311,20 +309,31 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
         if m:
             goals_home, goals_away, stageText = int(m['scoreHome']), int(m['scoreAway']), m['time']
         elif api_h is not None and api_a is not None:
-            goals_home, goals_away, stageText = api_h, api_a, ""
+            # Матч пропал из LIVE-вкладки (скорее всего завершен)
+            goals_home, goals_away, stageText = api_h, api_a, "завершен"
         else:
+            # Жесткий сброс зависших матчей (если нет ни в лайве, ни в API больше 2 часов)
+            if time.time() - tracked.get('added_ts', time.time()) > 7200:
+                del tracked_matches[m_id]
             continue
 
         total_goals = goals_home + goals_away
-        is_2nd_break = any(x in stageText for x in ['перерыв', 'break', 'pause', 'intermission', 'rust']) and any(x in stageText for x in ['2nd', '2-й', '2.'])
+
+        # === ФИКС: Точное определение конца 2-го периода ===
+        if any(x in stageText for x in ['2nd', '2-й', '2.']):
+            tracked['seen_2nd_period'] = True
+            
+        is_break = any(x in stageText for x in ['перерыв', 'break', 'pause', 'intermission', 'rust'])
+        is_2nd_break = is_break and tracked.get('seen_2nd_period', False)
         is_3rd_or_later = any(x in stageText for x in ['3rd', '3-й', '3.', 'завершен', 'finished', 'конец', 'ft', 'ot', 'овертайм', 'буллиты', 'penalties'])
 
         # --- СЛУЧАЙ 1: НА ТАБЛО ЕСТЬ НОВЫЙ ГОЛ ---
         if total_goals > tracked['initial_goals']:
-            if is_3rd_or_later and tracked['goal_detected_time'] is None and (p2_goals is not None and p2_goals == 0):
+            # Гол появился только в 3-м периоде (значит во 2-м был сухарь)
+            if (is_3rd_or_later or is_2nd_break) and tracked['goal_detected_time'] is None and (p2_goals is not None and p2_goals == 0):
                 msg = (f"❌ <b>ПРОМАХ (МИНУС)</b> ❌\n\n🏆 <b>Лига:</b> {escape_html(tracked['league'])}\n"
                        f"🏒 <b>Матч:</b> {escape_html(tracked['home'])} - {escape_html(tracked['away'])}\n"
-                       f"🛑 <b>Итог:</b> 2-й период засушили (шайба в 3-м).\n📉 <b>Текущий счет:</b> {goals_home}:{goals_away}")
+                       f"🛑 <b>Итог:</b> 2-й период засушили.\n📉 <b>Текущий счет:</b> {goals_home}:{goals_away}")
                 send_signal(msg)
                 
                 tracked['result'] = "❌ МИНУС"
@@ -372,6 +381,7 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
                 tracked['confirm_cycles'] = 0
                 tracked['goal_stage_text'] = None
 
+            # МОМЕНТАЛЬНАЯ РЕАКЦИЯ НА СУХАРЬ (БЕЗ ОЖИДАНИЯ 3-ГО ПЕРИОДА)
             if is_2nd_break or is_3rd_or_later:
                 msg = (f"❌ <b>ПРОМАХ (МИНУС)</b> ❌\n\n🏆 <b>Лига:</b> {escape_html(tracked['league'])}\n"
                        f"🏒 <b>Матч:</b> {escape_html(tracked['home'])} - {escape_html(tracked['away'])}\n"
@@ -389,7 +399,7 @@ def process_tracked_matches(live_matches_dict, context, api_domain, api_headers)
 # 🔄 5. ГЛАВНЫЙ АВТОМАТИЧЕСКИЙ СКАНЕР
 # ==================================================
 def auto_scanner():
-    print("--- 🎯 БОЕВОЙ СНАЙПЕР: ВЕРОЯТНОСТИ + ЗАЩИТА VAR + СТАТИСТИКА + ИНСТРУКЦИИ ---", flush=True)
+    print("--- 🎯 БОЕВОЙ СНАЙПЕР (ИСПРАВЛЕНА ДЕТЕКЦИЯ КОНЦА ПЕРИОДА) ---", flush=True)
     
     api_headers, api_domain = None, None
     
@@ -497,7 +507,6 @@ def auto_scanner():
             time.sleep(SCAN_INTERVAL)
 
 if __name__ == '__main__':
-    # Вернул стандартный безопасный запуск без request_timeout
     threading.Thread(target=bot.infinity_polling, daemon=True).start()
     try: auto_scanner()
     except KeyboardInterrupt: print("🛑 Скрипт остановлен.")
